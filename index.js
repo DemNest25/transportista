@@ -5,23 +5,23 @@ const { Pool } = require('pg');
 const app = express();
 const port = process.env.PORT || 3000;
 
-// Pool de conexión a PostgreSQL
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false
-});
-
+// Middleware para leer JSON
 app.use(express.json());
 
-// Endpoint simple para probar que está vivo
+// Conexión a PostgreSQL (Render)
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: { rejectUnauthorized: false }
+});
+
+// Endpoint simple de prueba
 app.get('/', (req, res) => {
   res.json({ mensaje: 'API Transportista funcionando' });
 });
 
 /*
- * 1) Registrar Conductor (POST)
- *    Recibe un JSON con:
- *    { nombre, apellido, licencia, telefono }
+ * POST /conductores
+ * Crea un conductor nuevo
  */
 app.post('/conductores', async (req, res) => {
   try {
@@ -42,33 +42,52 @@ app.post('/conductores', async (req, res) => {
     const values = [nombre, apellido, licencia, telefono || null];
 
     const { rows } = await pool.query(query, values);
-    res.status(201).json(rows[0]);
+    return res.status(201).json(rows[0]);
+
   } catch (err) {
-    // licencia única
+    console.error('Error en POST /conductores:', err);
+
+    // Licencia duplicada
     if (err.code === '23505') {
       return res.status(409).json({
         error: 'Ya existe un conductor con esa licencia'
       });
     }
-    console.error(err);
+
+    return res.status(500).json({
+      error: 'Error en el servidor',
+      detalle: err.message      // para que veas el error real en Render
+    });
+  }
+});
+
+/*
+ * GET /conductores
+ * Lista todos los conductores
+ */
+app.get('/conductores', async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      'SELECT * FROM conductores ORDER BY id;'
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error('Error en GET /conductores:', err);
     res.status(500).json({ error: 'Error en el servidor' });
   }
 });
 
 /*
- * 2) Consulta Conductor (GET)
- *    GET /conductores/:licencia
- *    Devuelve los datos del conductor con esa licencia
+ * GET /conductores/:licencia
+ * Busca por licencia
  */
 app.get('/conductores/:licencia', async (req, res) => {
   try {
     const { licencia } = req.params;
-
-    const query = `
-      SELECT * FROM conductores
-      WHERE licencia = $1;
-    `;
-    const { rows } = await pool.query(query, [licencia]);
+    const { rows } = await pool.query(
+      'SELECT * FROM conductores WHERE licencia = $1;',
+      [licencia]
+    );
 
     if (rows.length === 0) {
       return res.status(404).json({ error: 'Conductor no encontrado' });
@@ -76,26 +95,7 @@ app.get('/conductores/:licencia', async (req, res) => {
 
     res.json(rows[0]);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Error en el servidor' });
-  }
-});
-
-/*
- * 3) Enlista Conductores (GET)
- *    GET /conductores
- *    Devuelve todos los conductores en un JSON
- */
-app.get('/conductores', async (req, res) => {
-  try {
-    const query = `
-      SELECT * FROM conductores
-      ORDER BY id;
-    `;
-    const { rows } = await pool.query(query);
-    res.json(rows);
-  } catch (err) {
-    console.error(err);
+    console.error('Error en GET /conductores/:licencia:', err);
     res.status(500).json({ error: 'Error en el servidor' });
   }
 });
